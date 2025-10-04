@@ -27,8 +27,8 @@ pub struct FilePackedLoc {
 impl Default for FilePackedLoc {
     fn default() -> Self {
         Self {
-            version: "none".to_owned(), 
-            offset: 0, 
+            version: "none".to_owned(),
+            offset: 0,
             length: 0,
         }
     }
@@ -70,7 +70,7 @@ pub struct Inner {
 
     /// 所属版本
     loc: FilePackedLoc,
-    
+
     /// 子文件列表
     children: RefCell<HashMap<String, HistoryFile>>,
 }
@@ -81,37 +81,54 @@ pub struct HistoryFile(Rc<Inner>);
 
 impl HistoryFile {
     /// 创建一个文件对象
-    pub fn new_file(name: &str, modified: SystemTime, len: u64, hash: String, parent: Weak<Inner>, loc: FilePackedLoc) -> Self {
-        let strong_parent = parent.clone().upgrade().map(|p| HistoryFile(p));
-        
-        Self(Rc::new(Inner {
-            parent: RefCell::new(parent),
-            name: RefCell::new(name.to_owned()),
-            len,
-            modified,
-            is_dir: false,
-            path: RefCell::new(calculate_path_helper(name, strong_parent.as_ref())),
-            hash,
-            loc,
-            children: RefCell::new(HashMap::new()),
-        }))
+    pub fn new_file(
+        name: &str,
+        modified: SystemTime,
+        len: u64,
+        hash: String,
+        parent: Weak<Inner>,
+        loc: FilePackedLoc
+    ) -> Self {
+        let strong_parent = parent
+            .clone()
+            .upgrade()
+            .map(|p| HistoryFile(p));
+
+        Self(
+            Rc::new(Inner {
+                parent: RefCell::new(parent),
+                name: RefCell::new(name.to_owned()),
+                len,
+                modified,
+                is_dir: false,
+                path: RefCell::new(calculate_path_helper(name, strong_parent.as_ref())),
+                hash,
+                loc,
+                children: RefCell::new(HashMap::new()),
+            })
+        )
     }
 
     /// 创建一个目录对象
     pub fn new_dir(name: &str, parent: Weak<Inner>) -> Self {
-        let strong_parent = parent.clone().upgrade().map(|p| HistoryFile(p));
-        
-        Self(Rc::new(Inner {
-            parent: RefCell::new(parent),
-            name: RefCell::new(name.to_owned()),
-            len: 0,
-            modified: std::time::UNIX_EPOCH,
-            is_dir: true,
-            path: RefCell::new(calculate_path_helper(name, strong_parent.as_ref())),
-            hash: "it is a dir".to_owned(),
-            loc: FilePackedLoc::default(),
-            children: RefCell::new(HashMap::new()),
-        }))
+        let strong_parent = parent
+            .clone()
+            .upgrade()
+            .map(|p| HistoryFile(p));
+
+        Self(
+            Rc::new(Inner {
+                parent: RefCell::new(parent),
+                name: RefCell::new(name.to_owned()),
+                len: 0,
+                modified: std::time::UNIX_EPOCH,
+                is_dir: true,
+                path: RefCell::new(calculate_path_helper(name, strong_parent.as_ref())),
+                hash: "it is a dir".to_owned(),
+                loc: FilePackedLoc::default(),
+                children: RefCell::new(HashMap::new()),
+            })
+        )
     }
 
     /// 创建一个空目录
@@ -123,14 +140,14 @@ impl HistoryFile {
     pub fn replay_operations(&mut self, meta: &VersionMeta) {
         for change in &meta.changes {
             match change {
-                FileChange::CreateFolder { path } =>  self.create_directory(&path),
+                FileChange::CreateFolder { path } => self.create_directory(&path),
                 FileChange::UpdateFile { path, hash, offset, len, modified, .. } => {
                     self.update_file(&path, hash, len, modified, FilePackedLoc {
-                        version: meta.label.to_owned(), 
-                        offset: *offset, 
-                        length: (*len),
-                    })
-                },
+                        version: meta.label.to_owned(),
+                        offset: *offset,
+                        length: *len,
+                    });
+                }
                 FileChange::DeleteFolder { path } => self.delete_file_or_directory(&path),
                 FileChange::DeleteFile { path } => self.delete_file_or_directory(&path),
                 FileChange::MoveFile { from, to } => self.move_file(&from, &to),
@@ -139,10 +156,24 @@ impl HistoryFile {
     }
 
     /// 复现一个“更新文件”的操作
-    pub fn update_file(&self, path: &str, hash: &String, len: &u64, modified: &SystemTime, loc: FilePackedLoc) {
+    pub fn update_file(
+        &self,
+        path: &str,
+        hash: &String,
+        len: &u64,
+        modified: &SystemTime,
+        loc: FilePackedLoc
+    ) {
         let (parent, end) = self.lookup_parent_and_end(path);
 
-        let file = HistoryFile::new_file(end, *modified, *len, hash.to_owned(), Rc::downgrade(&parent), loc);
+        let file = HistoryFile::new_file(
+            end,
+            *modified,
+            *len,
+            hash.to_owned(),
+            Rc::downgrade(&parent),
+            loc
+        );
 
         parent.children.borrow_mut().insert(end.to_owned(), file);
     }
@@ -150,7 +181,7 @@ impl HistoryFile {
     /// 复现一个“创建目录”的操
     pub fn create_directory(&self, path: &str) {
         let (parent, end) = self.lookup_parent_and_end(path);
-        
+
         let dir = HistoryFile::new_dir(end, Rc::downgrade(&parent));
 
         parent.children.borrow_mut().insert(end.to_owned(), dir);
@@ -177,7 +208,7 @@ impl HistoryFile {
     /// 复现一个“删除文件”或者“删除目录”的操作
     pub fn delete_file_or_directory(&self, path: &str) {
         let (parent, end) = self.lookup_parent_and_end(path);
-        
+
         let holding = parent.children.borrow_mut().remove(end).unwrap();
 
         assert!(holding.children.borrow().is_empty());
@@ -190,17 +221,22 @@ impl HistoryFile {
 
     /// 查找一个文件
     fn lookup_parent_and_end<'a, 'b>(&'a self, path: &'b str) -> (HistoryFile, &'b str) {
-        let (parent, end) = if path.contains("/") { 
+        let (parent, end) = if path.contains("/") {
             let (p, e) = path.rsplit_once("/").unwrap();
 
             (Some(p), e)
-        } else { 
-            (None, path) 
+        } else {
+            (None, path)
         };
 
         match parent {
-            Some(parent) => (self.find(parent)
-                .expect(&format!("can not found {} in {}", path, self.path().deref())), end),
+            Some(parent) =>
+                (
+                    self
+                        .find(parent)
+                        .expect(&format!("can not found {} in {}", path, self.path().deref())),
+                    end,
+                ),
             None => (self.clone(), end),
         }
     }
@@ -215,6 +251,10 @@ impl HistoryFile {
 
         *path = new_path;
     }
+    /// 提供对内部 Rc<Inner> 的访问
+    pub fn inner(&self) -> &Rc<Inner> {
+        &self.0
+    }
 }
 
 impl Deref for HistoryFile {
@@ -227,7 +267,10 @@ impl Deref for HistoryFile {
 
 impl AbstractFile for HistoryFile {
     fn parent(&self) -> Option<HistoryFile> {
-        self.parent.borrow().upgrade().map(|f| HistoryFile(f))
+        self.parent
+            .borrow()
+            .upgrade()
+            .map(|f| HistoryFile(f))
     }
 
     fn name(&self) -> impl Deref<Target = String> {
@@ -238,7 +281,7 @@ impl AbstractFile for HistoryFile {
         &self.hash
     }
 
-    fn len(&self) -> u64 { 
+    fn len(&self) -> u64 {
         self.len
     }
 

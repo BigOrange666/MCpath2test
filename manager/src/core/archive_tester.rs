@@ -152,5 +152,3 @@ pub struct Failure {
     /// 预期的校验值
     pub expected: String,
 }
-
-
